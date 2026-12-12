@@ -259,7 +259,7 @@ fun SettingsScreen(activity: Activity, onOpenCookie: () -> Unit = {}) {
         SectionTitle("模块说明")
         Text(
             "TexInject · Minecraft 中国版（网易版）增强面板\n" +
-                "适配游戏版本：3.9.15 / 3.10.0 / 3.10.5\n" +
+                "适配游戏版本：3.9.15 / 3.10.0 / 3.10.5 / 3.10.35\n" +
                 "框架：LSPosed（现代 LibXposed API 102） · 仅 arm64-v8a",
             fontSize = 12.sp, color = Color.White
         )

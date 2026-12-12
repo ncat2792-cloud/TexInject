@@ -42,6 +42,20 @@ static constexpr uintptr_t ADDR_3105[] = {
     0x119C31E8,
 };
 
+// 3.10.35.303118（build-id 81ad7470…）。
+//
+// 相对 3.10.5.301327 的 Python 引擎区整体平移 +0x5FA78，5 个函数逐条指令
+// 比对确认一致（33 条签名规则里 22 条同步平移 +0x5FA78，无一例外）。
+// setExecLocked 依旧没有 accessor，保持 0。
+static constexpr uintptr_t ADDR_31035[] = {
+    0x00000000,
+    0x11A22BC8,
+    0x119A34B8,
+    0x119211C4,
+    0x11A244E4,
+    0x11A22C60,
+};
+
 static const unsigned char BUILD_39[20] = {
     0xc6, 0xd1, 0x7b, 0xd2, 0x3b, 0x89, 0xef, 0xfa, 0x01, 0x30,
     0x94, 0x37, 0x9e, 0x62, 0x39, 0x46, 0x92, 0xfc, 0xc7, 0x83};
@@ -51,6 +65,9 @@ static const unsigned char BUILD_310[20] = {
 static const unsigned char BUILD_3105[20] = {
     0xa4, 0x94, 0xde, 0x85, 0x05, 0x9e, 0x92, 0xab, 0xc0, 0x1d,
     0x63, 0x43, 0x03, 0x92, 0x39, 0x46, 0x56, 0x1a, 0x8a, 0x8b};
+static const unsigned char BUILD_31035[20] = {
+    0x81, 0xad, 0x74, 0x70, 0x40, 0x41, 0xe2, 0x47, 0x22, 0x4b,
+    0xa9, 0x9d, 0xa9, 0x32, 0x39, 0x46, 0x65, 0x9a, 0xa7, 0x74};
 
 static constexpr uint64_t FP_3915[5] = {
     0xF9000BF3A9BE7BFDULL, 0xF9000BF5A9BD7BFDULL, 0xF9000BF3A9BE7BFDULL,
@@ -59,6 +76,11 @@ static constexpr uint64_t FP_310[5] = {
     0xF9000BF3A9BE7BFDULL, 0xF9000BF5A9BD7BFDULL, 0xF9000BF3A9BE7BFDULL,
     0xA90B7BFDD10443FFULL, 0xA90157F6A9BD7BFDULL};
 static constexpr uint64_t FP_3105[5] = {
+    0xF9000BF3A9BE7BFDULL, 0xF9000BF5A9BD7BFDULL, 0xF9000BF3A9BE7BFDULL,
+    0xA90B7BFDD10443FFULL, 0xA90157F6A9BD7BFDULL};
+// 3.10.35 的 5 个函数首指令与 3.10.5 完全一致（平移不改指令编码），
+// 但表项仍按版本独立列出：以后 3.10.35 自己再变时不会连带改错 3.10.5。
+static constexpr uint64_t FP_31035[5] = {
     0xF9000BF3A9BE7BFDULL, 0xF9000BF5A9BD7BFDULL, 0xF9000BF3A9BE7BFDULL,
     0xA90B7BFDD10443FFULL, 0xA90157F6A9BD7BFDULL};
 
@@ -113,6 +135,23 @@ constexpr BuildOffsets kBuildOffsets3105{
     0x7CFCB90,   // Level::_render
     0x7548774,   // ClientInstance::getCamera
     0xA3A6464,   // newReceivePacket
+};
+
+// 3.10.35.303118（build-id 81ad7470…）。
+//
+// 建筑区不跟 Python 引擎区一起平移（+0x5FA78 只对 Python 那一段成立）：
+// 这六个函数各自漂移了不同的量（+0x289F8 / +0x383E8 / +0x28DBC / +0x289BC
+// / +0x38B9C），所以逐个在新镜像里重新定位。定位方式是拿 3.10.5 的函数体
+// 前 40 条指令做通配比对（B/BL、ADRP、ADR、CBZ/CBNZ、TBZ/TBNZ 的立即数
+// 一律忽略，ADD/LDR/STR 只比寄存器），每个函数在全文里唯一命中；再逐条
+// 反汇编核对，除重定位字段外指令完全一致。
+constexpr BuildOffsets kBuildOffsets31035{
+    0x75C2E00,   // Actor::getClientInstance
+    0xCEC6F88,   // Actor::getDimension
+    0x75C40C0,   // Actor::normalTick
+    0x7D2594C,   // Level::_render
+    0x7571130,   // ClientInstance::getCamera
+    0xA3DF000,   // newReceivePacket
 };
 
 void applyBuildOffsets(const BuildOffsets& o) {
@@ -424,6 +463,7 @@ const char* buildName(const unsigned char* id) {
     if (memcmp(id, BUILD_39, 20) == 0) return "3.9.15";
     if (memcmp(id, BUILD_310, 20) == 0) return "3.10.0";
     if (memcmp(id, BUILD_3105, 20) == 0) return "3.10.5";
+    if (memcmp(id, BUILD_31035, 20) == 0) return "3.10.35";
     return "unknown";
 }
 
@@ -439,6 +479,7 @@ const VerTable kTables[] = {
     {"3.9.15", "3.9", ADDR_3915, FP_3915, BUILD_39},
     {"3.10.0", "3.10.0", ADDR_310, FP_310, BUILD_310},
     {"3.10.5", "3.10.5", ADDR_3105, FP_3105, BUILD_3105},
+    {"3.10.35", "3.10.35", ADDR_31035, FP_31035, BUILD_31035},
 };
 constexpr int kTableCount = int(sizeof(kTables) / sizeof(kTables[0]));
 
@@ -479,24 +520,40 @@ namespace {
 // 打出来，建筑的所有 Python 调用全部 fail。这 6 个位置的 BL 目标都是
 // 同一个拦截函数，逐一改掉才不会漏。
 //
-// 偏移来自对 3.10.5.301327 镜像（build-id a494de85）的全文扫描：
-// 找出所有 BL 到 0x119314D4 的指令。
-constexpr uintptr_t kBlockCalls[] = {
+// 偏移来自对镜像的全文扫描：找出所有 BL 到拦截函数的指令。
+// 3.10.5.301327（build-id a494de85）：拦截函数 0x119314D4。
+// 3.10.35.303118（build-id 81ad7470）：整段平移 +0x5FA78，拦截函数
+// 0x11990F4C；重新扫全文仍是这 6 处，逐一与旧值 +0x5FA78 对齐。
+struct ScriptBlockSites {
+    uintptr_t calls[6];
+};
+
+constexpr ScriptBlockSites kBlockCalls3105{{
     0x1190AC40,  // 0x1190AA34 + 0x20C
     0x11946C18,  // 0x119469B4 + 0x264
     0x11980778,  // 0x119806F0 + 0x88
     0x119C49FC,  // PyRun_File 一带
     0x119C4B38,  // PyRun_StringFlags + 0xCC
     0x119C599C,  // 0x119C5938 + 0x64
-};
+}};
+
+constexpr ScriptBlockSites kBlockCalls31035{{
+    0x1196A6B8,
+    0x119A6690,
+    0x119E01F0,
+    0x11A24474,
+    0x11A245B0,
+    0x11A25414,
+}};
+
 constexpr uint32_t kNop = 0xD503201FU;
 
 // 只对确实是 BL 的位置动手；不是 BL 说明版本不同或已打过，原样放过。
-bool patchScriptCompileBlock(uintptr_t base, uintptr_t /*run_flags_rva*/) {
+bool patchScriptCompileBlock(uintptr_t base, const ScriptBlockSites& sites) {
     if (base == 0) return false;
     const long page = sysconf(_SC_PAGESIZE);
     int patched = 0;
-    for (uintptr_t site_rva : kBlockCalls) {
+    for (uintptr_t site_rva : sites.calls) {
         auto* site = reinterpret_cast<uint32_t*>(base + site_rva);
         const uint32_t original = *site;
         if ((original & 0xFC000000U) != 0x94000000U) {
@@ -519,7 +576,7 @@ bool patchScriptCompileBlock(uintptr_t base, uintptr_t /*run_flags_rva*/) {
         ++patched;
     }
     LOGI("script block: patched %d/%zu call sites", patched,
-         sizeof(kBlockCalls) / sizeof(kBlockCalls[0]));
+         sizeof(sites.calls) / sizeof(sites.calls[0]));
     return patched > 0;
 }
 
@@ -593,6 +650,7 @@ void FunctionsAddress::detect() {
         dumpSegs(img, ADDR_3915, "3.9.15");
         dumpSegs(img, ADDR_310, "3.10.0");
         dumpSegs(img, ADDR_3105, "3.10.5");
+        dumpSegs(img, ADDR_31035, "3.10.35");
         snprintf(g_reason, sizeof(g_reason), "table %s untrusted, fpScore=%d/5, build=%s, execSeg=%d",
                  sel ? sel->name : "none", score,
                  img.hasId ? buildName(img.id) : "no-build-id", img.n);
@@ -613,13 +671,15 @@ void FunctionsAddress::detect() {
         applyBuildOffsets(kBuildOffsets3915);
     } else if (sel->addr == ADDR_3105) {
         applyBuildOffsets(kBuildOffsets3105);
+    } else if (sel->addr == ADDR_31035) {
+        applyBuildOffsets(kBuildOffsets31035);
     } else {
         // 3.10.0 尚无核验值，建筑功能整体关闭而不是硬装。
         clearBuildOffsets();
     }
     // 3.10.x 之后 PyRun_StringFlags 编译完会无条件被拦截，必须打掉那条 bl。
     // 3.9.15 走的是 setExecLocked 全局开关，不需要改代码。
-    if (sel->addr == ADDR_3105 || sel->addr == ADDR_310) {
+    if (sel->addr == ADDR_3105 || sel->addr == ADDR_310 || sel->addr == ADDR_31035) {
         // 用 detect 自己探测到的基址，不用 Main::getBaseAddress()。
         //
         // 两者可能不同：detect 走 probeLib() 校验过的映像起点，而 Main 里
@@ -627,7 +687,8 @@ void FunctionsAddress::detect() {
         // 会落在别的映射上 —— 写进去也不报错，但拦截一点没改，表现就是
         // 「patched 6/6」而 SCRIPT_SEC 照旧打印。
         const uintptr_t patch_base = img.base != 0 ? img.base : Main::getBaseAddress();
-        patchScriptCompileBlock(patch_base, PythonUtils_PyRun_StringFlagsMC);
+        patchScriptCompileBlock(patch_base,
+                                sel->addr == ADDR_31035 ? kBlockCalls31035 : kBlockCalls3105);
         LOGI("script block: patch base=0x%lx (detect=%d, main=0x%lx)",
              (unsigned long)patch_base, img.base != 0 ? 1 : 0,
              (unsigned long)Main::getBaseAddress());

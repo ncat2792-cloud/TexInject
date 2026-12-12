@@ -260,7 +260,7 @@ void workerLoop() {
         try {
             if(!script_host::Ready() || !current(job))
                 throw std::runtime_error("game hook is not initialized");
-            if(!s.api.initialize())throw std::runtime_error("the reviewed 3.10.5 Python bytecode ABI is unavailable");
+            if(!s.api.initialize())throw std::runtime_error("the reviewed 3.10.5/3.10.35 Python bytecode ABI is unavailable");
             std::string filename;
             const std::string source=readSource(path,&filename);
             const std::string directory=filename.substr(0,filename.rfind('/'));

@@ -189,7 +189,7 @@ bool EnsureTickObserver()
                                              reinterpret_cast<void**>(&Original));
     Installed = Ok && Original != nullptr;
     Running.store(Installed, std::memory_order_release);
-    Status = Installed ? "已就绪：3.10.5 / Python 2.7" : "Player tick Hook 安装失败";
+    Status = Installed ? "已就绪：3.10.5 / 3.10.35 / Python 2.7" : "Player tick Hook 安装失败";
     __android_log_print(ANDROID_LOG_INFO, PYHOST_TAG, "%s（%s）", Status.c_str(),
                         texinject::hook::LastError());
     return Running;
