@@ -23,7 +23,22 @@ namespace texinject::game
     namespace
     {
 
-        constexpr uintptr_t kCameraAvoidanceTick = 136596916;
+        // CameraAvoidanceSystem::tick 的 so 内偏移。
+        //
+        // 这个函数是纯虚函数（只被 vtable 引用，没有 BL 调用者），而且它和
+        // 至少五个别的系统 tick 是同一形状的 20 条 thunk，靠指令特征区分不了。
+        // 所以按"虚表第几项"来认：
+        //
+        //   3.10.5.301327   vtable 头 0x11d95bb8，初始化表 @0xd16d60
+        //                   [0]=0x8244db0  [1]=0x8244db4  [2]=0x8244e08 ...
+        //   3.10.35.303118  vtable 头 0x11df6158，初始化表 @0xd18e40
+        //                   [0]=0x620aab4  [1]=0x826dbd8  [2]=0x826dc2c ...
+        //
+        // 两版都在同一个构造点（写 "CameraAvoidanceSystem" 字符串、mov w8,#0x2a
+        // 拼 "System"）拿到 vtable 指针，表项顺序一致，tick 都在第 2 个函数槽。
+        // 新版 0x826dbd8 前 12 条指令与 0x8244db4 逐字节相同。
+        constexpr uintptr_t kCameraAvoidanceTick3105 = 0x8244DB4;
+        constexpr uintptr_t kCameraAvoidanceTick31035 = 0x826DBD8;
 
         constexpr uintptr_t kPlayerCarriedItem = 220033052;
         constexpr uintptr_t kItemStackAux = 32;
@@ -52,14 +67,50 @@ namespace texinject::game
         std::atomic<bool> gCameraClip{ false };
         bool gCameraHooked = false;
 
-        uintptr_t Addr()
+        // 选当前游戏版本对应的 tick 偏移。认不出来就返回 0 —— 宁可不装 hook，
+        // 也不能带着旧偏移跳进别的函数中间（那会直接把游戏写崩）。
+        uintptr_t CameraTickOffset()
         {
             if (gBase == 0)
             {
                 return 0;
             }
-            const uintptr_t Target = gBase + kCameraAvoidanceTick;
-            return mem::Readable(Target) ? Target : 0;
+            // 两版 tick 开头 16 字节完全相同，拿它当指纹：
+            //   sub sp,sp,#0x30 / stp x29,x30,[sp,#16] / str x19,[sp,#32] / add x29,sp,#0x10
+            constexpr uint32_t kHead[4] = { 0xD100C3FF, 0xA9017BFD, 0xF90013F3, 0x910043FD };
+            const uintptr_t Candidates[2] = { kCameraAvoidanceTick31035, kCameraAvoidanceTick3105 };
+            for (uintptr_t Offset : Candidates)
+            {
+                const uintptr_t Target = gBase + Offset;
+                if (!mem::Readable(Target) || !mem::Readable(Target + 12))
+                {
+                    continue;
+                }
+                bool Match = true;
+                for (int i = 0; i < 4; ++i)
+                {
+                    if (*reinterpret_cast<const uint32_t*>(Target + i * 4) != kHead[i])
+                    {
+                        Match = false;
+                        break;
+                    }
+                }
+                if (Match)
+                {
+                    return Offset;
+                }
+            }
+            return 0;
+        }
+
+        uintptr_t Addr()
+        {
+            const uintptr_t Offset = CameraTickOffset();
+            if (Offset == 0)
+            {
+                return 0;
+            }
+            return gBase + Offset;
         }
 
         constexpr int kMaxEntities = 512;
@@ -274,7 +325,7 @@ namespace texinject::game
             const uintptr_t Target = Addr();
             if (Target == 0)
             {
-                GLOG("相机穿墙：拿不到 CameraAvoidanceSystem_tick 地址（base=0x%lx）",
+                GLOG("相机穿墙：找不到 CameraAvoidanceSystem_tick（base=0x%lx，两个版本的指纹都对不上）",
                      static_cast<unsigned long>(gBase));
                 return false;
             }
@@ -286,7 +337,7 @@ namespace texinject::game
             }
             gCameraHooked = true;
             GLOG("相机穿墙：hook 已装 so+0x%lx",
-                 static_cast<unsigned long>(kCameraAvoidanceTick));
+                 static_cast<unsigned long>(Target - gBase));
             return true;
         }
     }
