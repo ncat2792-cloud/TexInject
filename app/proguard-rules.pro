@@ -15,16 +15,14 @@
 # ---------- 2. JNI 反射查找的类：类名 + 方法名都不能动 ----------
 -keep class com.kael.texinject.nativecore.NativeCore { *; }
 
-# 建筑工具的 JNI 类。JNI_OnLoad 用 FindClass + RegisterNatives 按名字绑定：
-#   com/vdl/kong520/NativeCore   地图界面关闭请求等 7 个入口
-#   com/vdl/kong520/TpModule     导入/投影/打印/导出 54 个入口
-#
-# 必须整类保留。只写 native <methods> 不够：这些方法在 Java 侧没有调用者，
-# R8 会把它们连同类一起判定为不可达删掉，RegisterNatives 随即报
-# "Failed to register native method ... in Anonymous-DexFile"，
-# 运行期一调就是 UnsatisfiedLinkError。
--keep class com.vdl.kong520.NativeCore { *; }
--keep class com.vdl.kong520.TpModule { *; }
+# 无尽纹理（ito）的 JNI 类。core/Jni.cpp 的 JNI_OnLoad 用 FindClass 按名字找：
+#   com/vdl/kong520/bridge/Native          init/query/action/actionBinary（RegisterNatives）
+#   com/vdl/kong520/bridge/NativePlatform  静态回调 chestStorage/activateScriptLabels/readAsset/...
+#   com/vdl/kong520/bridge/ScriptAudio     脚本音频（构造函数 + call + close）
+# 必须整类保留，否则 FindClass 找不到、JNI_OnLoad 返回 JNI_ERR 建筑功能全挂。
+-keep class com.vdl.kong520.bridge.Native { *; }
+-keep class com.vdl.kong520.bridge.NativePlatform { *; }
+-keep class com.vdl.kong520.bridge.ScriptAudio { *; }
 
 # 所有 native 方法：保类名、方法名，且不允许被删除。
 #

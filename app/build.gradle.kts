@@ -51,6 +51,11 @@ android {
         }
     }
 
+    // 无尽纹理（ito）的 xcrash 崩溃收集：Java 源码在 third_party/xcrash/java 下。
+    sourceSets.getByName("main") {
+        java.srcDir(rootProject.file("third_party/xcrash/java"))
+    }
+
     val localProps = Properties()
     val localPropsFile = rootProject.file("local.properties")
     if (localPropsFile.exists()) {
