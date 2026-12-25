@@ -1,0 +1,9 @@
+{
+  "so_nam": "texinject",
+  "Height": "90",
+  "Width": "100",
+  "CLEAN_RULES": ".*sword.*,.*jian.*,.*model.*,.*animations.*,.*player.*,.*animation_controllers.*,.*player.entity.*,.*chatExtensionMainScreenMsgNew.*,.*netease_chat_screen_extension.*,.*neteaseVoiceTrans.*,.*speakSectionUI.*,.*gameChatMainUI.*,.*gameChatPlayerInfoTipsUI.*,.*player.render_controllers.*,.*scoreboards.*,.*pause_screen.*,.*entity.*,.*fancy.*,.*sad.*,.*terrain.*,.*settings_common.*",
+  "Music": "http://music.infinitex.icu/",
+  "Hook": "True",
+  "FileWatchdog": "False"
+}

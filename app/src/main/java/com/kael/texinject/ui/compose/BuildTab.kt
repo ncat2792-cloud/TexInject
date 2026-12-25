@@ -4,9 +4,9 @@
  *
  * 「建筑」页。
  *
- * 功能与 kong 版完全一致：导入 / 像素画 / 投影（含打印）/ 导出，四个入口
- * 各自打开一个独立的功能界面。这里只做入口，不放任何功能逻辑 —— 具体
- * 界面在 com.vdl.kong520.ui 下，与 kong 版共用同一份实现。
+ * 入口点。功能界面在 com.vdl.kong520.ui 下（无尽纹理那套）：
+ * BuildImportPanel / BuildExportPanel / BuildProjectionPanel / PixelArtPanel。
+ * 这里只负责把它们打开，不放任何功能逻辑。
  */
 package com.kael.texinject.ui.compose
 
@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,44 +35,65 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.vdl.kong520.BuildToolsLauncher
+import com.vdl.kong520.ui.BuildExportPanel
+import com.vdl.kong520.ui.BuildImportPanel
+import com.vdl.kong520.ui.BuildProjectionPanel
+import com.vdl.kong520.ui.PixelArtPanel
+import java.io.File
+import java.util.concurrent.Executor
 
 private val BuildAccent = Color(0xFF0062FF)
 private val BuildCard = Color(0x33FFFFFF)
 private val BuildMuted = Color(0xFF8E8E93)
 
-/** 一个入口：标题、说明、对应 launcher 的 tool。 */
+/** 一个入口。 */
 private data class BuildEntry(
     val title: String,
     val desc: String,
-    val tool: BuildToolsLauncher.Tool
+    val open: (Activity, Executor, (String) -> Unit) -> Unit
 )
 
 private val ENTRIES = listOf(
-    BuildEntry(
-        "导入建筑",
-        "把结构文件铺到当前位置（.mcstructure / .bdx / .schematic / .litematic）",
-        BuildToolsLauncher.Tool.IMPORT
-    ),
-    BuildEntry(
-        "像素画导入",
-        "把图片按方块逐格搭出来，可选宽度",
-        BuildToolsLauncher.Tool.PIXEL_ART
-    ),
-    BuildEntry(
-        "投影 / 打印",
-        "加载投影预览，按当前投影自动放置周围的方块",
-        BuildToolsLauncher.Tool.PROJECTION
-    ),
-    BuildEntry(
-        "导出建筑",
-        "把自己建的建筑导出成文件，保存到 build 目录",
-        BuildToolsLauncher.Tool.EXPORT
-    )
+    BuildEntry("导入建筑", "把结构文件铺到当前位置（.mcstructure / .bdx / .schematic / .litematic）") { act, worker, msg ->
+        BuildImportPanel(act, worker, {}, msg).open().show()
+    },
+    BuildEntry("像素画导入", "把图片按方块逐格搭出来，可选宽度") { act, worker, msg ->
+        PixelArtPanel(act, worker, {}, msg).open().show()
+    },
+    BuildEntry("投影 / 打印", "加载投影预览，按当前投影自动放置周围的方块") { act, worker, msg ->
+        BuildProjectionPanel(act, worker, {}, msg).open().show()
+    },
+    BuildEntry("导出建筑", "把自己建的建筑导出成文件，保存到 build 目录") { act, worker, msg ->
+        BuildExportPanel(act, worker, msg).open().show()
+    }
 )
 
 @Composable
 fun BuildTab(activity: Activity) {
+    // 这些面板的构造函数需要一个 Executor（后台做解析）。
+    val worker = remember {
+        java.util.concurrent.Executors.newSingleThreadExecutor()
+    }
+    val message: (String) -> Unit = { text ->
+        android.widget.Toast.makeText(activity.applicationContext, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+    // 无尽纹理的原生核心（建筑 / 投影 / 打印 / 导出全部走 com.vdl.kong520.bridge.Native）。
+    // 懒初始化：第一次点任意入口时在 worker 线程初始化，成功后再打开面板。
+    val ensureCore: (() -> Unit) -> Unit = remember {
+        { then ->
+            worker.execute {
+                try {
+                    com.vdl.kong520.bridge.NativeHost.initialize(activity.applicationContext)
+                    activity.runOnUiThread { then() }
+                } catch (t: Throwable) {
+                    activity.runOnUiThread {
+                        message("建筑核心初始化失败: ${t.javaClass.simpleName}: ${t.message}")
+                    }
+                }
+            }
+        }
+    }
+
     Column(
         Modifier
             .fillMaxWidth()
@@ -85,7 +107,7 @@ fun BuildTab(activity: Activity) {
             modifier = Modifier.padding(bottom = 2.dp)
         )
         Text(
-            "文件放在 pack_netease/build，点下面任意一项开始",
+            "文件放在 files/netease/，点下面任意一项开始",
             fontSize = 10.sp,
             color = BuildMuted,
             modifier = Modifier.padding(bottom = 10.dp)
@@ -99,7 +121,7 @@ fun BuildTab(activity: Activity) {
                         .heightIn(min = 58.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(BuildCard)
-                        .clickable { BuildToolsLauncher.open(activity, entry.tool) }
+                        .clickable { ensureCore { entry.open(activity, worker, message) } }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -121,8 +143,7 @@ fun BuildTab(activity: Activity) {
                 .padding(10.dp)
         ) {
             Text(
-                "提示：打印在「投影 / 打印」里，先加载投影再开启打印。" +
-                    "打印只覆盖玩家周围约 6 格，远处的方块要自己走近。",
+                "提示：打印在「投影 / 打印」里，先加载投影再开启打印。",
                 fontSize = 10.sp,
                 color = BuildMuted
             )

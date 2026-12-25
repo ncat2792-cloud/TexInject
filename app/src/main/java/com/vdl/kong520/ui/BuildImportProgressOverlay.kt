@@ -7,122 +7,122 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import com.vdl.kong520.TpModule
+import com.vdl.kong520.bridge.NativeFailure
+import com.vdl.kong520.feature.FeatureRegistry
+import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.Locale
+import java.util.concurrent.Executor
 
-/** A non-interactive in-game progress window. FLAG_NOT_TOUCHABLE lets all touches reach the game. */
-object BuildImportProgressOverlay {
-    private val handler = Handler(Looper.getMainLooper())
+/** Non-interactive Kraft-styled top-right progress overlay for building and pixel-art imports. */
+internal object BuildImportProgressOverlay {
+    private val main = Handler(Looper.getMainLooper())
     private var dialog: Dialog? = null
-    private var ownerActivityRef: WeakReference<Activity>? = null
-    private var ticker: Runnable? = null
-    private var lastSourceFileName = "未知文件"
-    private var activeSessionId: Long? = null
-    private var stateTracker: BuildImportOverlayStateTracker? = null
-    private var pendingTerminalSessionId: Long? = null
-    private var pendingTerminalState: Int? = null
+    private var ownerRef: WeakReference<Activity>? = null
+    private var pollTask: Runnable? = null
+    private var activeToken = 0L
 
     fun show(
         activity: Activity,
+        worker: Executor,
         sourceFileName: String? = null,
-        eyebrow: String = "BUILD IMPORT",
-        sessionId: Long? = null
+        pixelArt: Boolean = false,
+        parsingOnly: Boolean = false
     ) {
-        sourceFileName?.trim()?.takeIf { it.isNotEmpty() }?.let { lastSourceFileName = it }
         if (activity.isFinishing || activity.isDestroyed) return
-        val currentDialog = dialog
-        if (currentDialog?.isShowing == true) {
-            val currentOwner = ownerActivityRef?.get()
-            if (currentOwner === activity &&
-                !activity.isFinishing && !activity.isDestroyed &&
-                activeSessionId == sessionId) {
-                return
-            }
-        }
-        if (currentDialog != null) hide()
+        hide()
 
-        val density = activity.resources.displayMetrics.density
-        fun dp(value: Float) = (value * density).toInt()
+        val ui = KraftScale.context(activity)
+        val token = ++activeToken
         val overlay = Dialog(activity).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             setCancelable(false)
         }
         overlay.setOnDismissListener {
             if (dialog === overlay) {
-                ticker?.let(handler::removeCallbacks)
-                ticker = null
+                pollTask?.let(main::removeCallbacks)
+                pollTask = null
                 dialog = null
-                ownerActivityRef = null
-                activeSessionId = null
-                stateTracker = null
+                ownerRef = null
             }
         }
-        val root = LinearLayout(activity).apply {
+
+        val root = LinearLayout(ui).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
-            background = rounded("#F5FFFEFA", dp(13f), "#E7E0D7")
+            setPadding(KraftKit.dp(ui, 13), KraftKit.dp(ui, 11), KraftKit.dp(ui, 13), KraftKit.dp(ui, 11))
+            background = KraftKit.hudSurface(ui, seed = 233L)
         }
-        val title = TextView(activity).apply {
-            text = if (eyebrow.contains("IMAGE", ignoreCase = true)) "图片导入进度" else "建筑导入进度"
+        val titleView = TextView(ui).apply {
+            text = if (pixelArt) "像素画导入进度" else "建筑导入进度"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.02f
-            setTextColor(Color.parseColor("#AA4E31"))
+            setTextColor(KraftKit.vermilion(ui))
         }
-        val state = TextView(activity).apply {
+        val stateView = TextView(ui).apply {
+            text = if (parsingOnly) "正在解析建筑" else "正在准备导入"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#302D29"))
-            setPadding(0, dp(5f), 0, 0)
+            setTextColor(KraftKit.ink(ui))
+            setPadding(0, KraftKit.dp(ui, 5), 0, 0)
         }
-        val elapsed = TextView(activity).apply {
+        val elapsedView = TextView(ui).apply {
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            setTextColor(Color.parseColor("#AA4E31"))
-            setPadding(dp(8f), dp(5f), 0, 0)
-            visibility = TextView.GONE
+            setTextColor(KraftKit.vermilion(ui))
+            setPadding(KraftKit.dp(ui, 8), KraftKit.dp(ui, 5), 0, 0)
+            visibility = View.GONE
         }
-        val stateRow = LinearLayout(activity).apply {
+        val stateRow = LinearLayout(ui).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        stateRow.addView(state, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        stateRow.addView(elapsed, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val progress = ProgressBar(activity, null, progressBarStyleHorizontal).apply {
+        stateRow.addView(stateView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        stateRow.addView(elapsedView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val progressBar = ProgressBar(ui, null, progressBarStyleHorizontal).apply {
             max = 100
-            progressTintList = ColorStateList.valueOf(Color.parseColor("#CF6846"))
-            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#EDE8E0"))
+            progressTintList = ColorStateList.valueOf(KraftKit.vermilion(ui))
+            progressBackgroundTintList = ColorStateList.valueOf(KraftKit.slotColor(ui))
         }
-        val count = TextView(activity).apply {
+        val countView = TextView(ui).apply {
             textSize = 10f
-            setTextColor(Color.parseColor("#77716A"))
-            setPadding(0, dp(8f), 0, 0)
+            setTextColor(KraftKit.inkSecondary(ui))
+            setPadding(0, KraftKit.dp(ui, 8), 0, 0)
+            text = if (parsingOnly) "文件名：${sourceFileName.orEmpty().ifEmpty { "未知文件" }}" else "已导入 0 / 0 方块 · 0%"
         }
-        val detail = TextView(activity).apply {
+        val detailView = TextView(ui).apply {
             textSize = 10f
-            setTextColor(Color.parseColor("#77716A"))
-            setPadding(0, dp(3f), 0, 0)
+            setTextColor(KraftKit.inkSecondary(ui))
+            setPadding(0, KraftKit.dp(ui, 3), 0, 0)
+            text = if (parsingOnly) "正在读取建筑" else "准备就绪"
         }
-        root.addView(title)
+
+        root.addView(titleView)
         root.addView(stateRow)
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6f)).apply { topMargin = dp(8f) })
-        root.addView(count)
-        root.addView(detail)
+        root.addView(
+            progressBar,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, KraftKit.dp(ui, 6)).apply {
+                topMargin = KraftKit.dp(ui, 8)
+            }
+        )
+        root.addView(countView)
+        root.addView(detailView)
         overlay.setContentView(root)
         overlay.show()
+
         overlay.window?.let { window ->
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -133,168 +133,170 @@ object BuildImportProgressOverlay {
             )
             window.setGravity(Gravity.TOP or Gravity.END)
             window.attributes = window.attributes.apply {
-                x = dp(16f)
-                y = dp(58f)
+                x = KraftKit.dp(ui, 16)
+                y = KraftKit.dp(ui, 58)
             }
-            window.setLayout(dp(240f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            window.setLayout(KraftKit.dp(ui, 240), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        dialog = overlay
-        ownerActivityRef = WeakReference(activity)
-        activeSessionId = sessionId
-        stateTracker = BuildImportOverlayStateTracker().also { tracker ->
-            if (sessionId != null && pendingTerminalSessionId == sessionId) {
-                pendingTerminalState?.let(tracker::latchTerminal)
-                pendingTerminalSessionId = null
-                pendingTerminalState = null
-            }
-        }
-        var importingStartedAtMs = 0L
-        var accumulatedImportMs = 0L
 
-        val update = object : Runnable {
+        dialog = overlay
+        ownerRef = WeakReference(activity)
+
+        var fileName = sourceFileName?.trim()?.takeIf { it.isNotEmpty() } ?: "未知文件"
+        var startedAtMs = SystemClock.elapsedRealtime()
+        var activeTimerRunning = false
+        var accumulatedMs = 0L
+        var observedActive = false
+        var terminalScheduled = false
+
+        fun scheduleHide(delayMs: Long) {
+            if (terminalScheduled) return
+            terminalScheduled = true
+            main.postDelayed({
+                if (activeToken == token && dialog === overlay) hide()
+            }, delayMs)
+        }
+
+        fun applySnapshot(snapshot: JSONObject) {
+            val phase = snapshot.optString("state", "idle")
+            val nativeFile = snapshot.optString("fileName", "").trim()
+            if (nativeFile.isNotEmpty()) fileName = nativeFile
+            val confirmed = snapshot.optLong("confirmed", 0L).coerceAtLeast(0L)
+            val total = snapshot.optLong("total", 0L).coerceAtLeast(0L)
+            val mapCompleted = snapshot.optLong("mapCompleted", 0L).coerceAtLeast(0L)
+            val mapTotal = snapshot.optLong("mapTotal", 0L).coerceAtLeast(0L)
+            val detail = snapshot.optString("stageDetail", "").trim()
+            val percent = when {
+                mapTotal > 0L -> ((mapCompleted * 100L) / mapTotal).toInt().coerceIn(0, 100)
+                total > 0L -> ((confirmed * 100L) / total).toInt().coerceIn(0, 100)
+                else -> 0
+            }
+
+            val nowMs = SystemClock.elapsedRealtime()
+            val timingActive = phase == "parsing" || phase == "capturing" || phase == "running" || phase == "waiting"
+            if (timingActive) {
+                observedActive = true
+                if (!activeTimerRunning) {
+                    startedAtMs = nowMs
+                    activeTimerRunning = true
+                }
+            } else if (activeTimerRunning) {
+                accumulatedMs += (nowMs - startedAtMs).coerceAtLeast(0L)
+                activeTimerRunning = false
+            }
+            val elapsedMs = accumulatedMs + if (activeTimerRunning) (nowMs - startedAtMs).coerceAtLeast(0L) else 0L
+
+            if (parsingOnly && phase == "idle") {
+                hide()
+                return
+            }
+
+            if (elapsedMs > 0L || activeTimerRunning) {
+                elapsedView.text = "耗时 ${formatElapsed(elapsedMs / 1000L)}"
+                elapsedView.visibility = View.VISIBLE
+            } else {
+                elapsedView.visibility = View.GONE
+            }
+
+            if (phase == "completed") {
+                stateView.text = "导入完成"
+                elapsedView.visibility = View.GONE
+                progressBar.visibility = View.GONE
+                countView.text = "文件名：$fileName"
+                val doneCount = if (total > 0L) total else confirmed
+                val avgSpeed = doneCount.toDouble() * 1000.0 / elapsedMs.coerceAtLeast(1L)
+                val mapSuffix = if (mapTotal > 0L) "（地图 ${formatCount(mapTotal)} 张）" else ""
+                detailView.text = "总耗时：${formatElapsed(elapsedMs / 1000L)}\n" +
+                    "方块数：${formatCount(doneCount)}$mapSuffix\n" +
+                    "平均速度：${formatSpeed(avgSpeed)} 方块/秒"
+                scheduleHide(5000L)
+                return
+            }
+
+            progressBar.visibility = View.VISIBLE
+            progressBar.isIndeterminate = phase == "parsing"
+            if (phase != "parsing") progressBar.progress = percent
+            stateView.text = phaseLabel(phase)
+            countView.text = when {
+                phase == "parsing" -> "文件名：$fileName"
+                mapTotal > 0L -> "方块总数 ${formatCount(total)} · 制图 $mapCompleted / $mapTotal 张"
+                else -> "已导入 ${formatCount(confirmed)} / ${formatCount(total)} 方块 · $percent%"
+            }
+            detailView.text = detail.ifEmpty { fallbackDetail(phase) }
+
+            if (phase == "failed" || phase == "cancelled" || phase == "uncertain") {
+                scheduleHide(3000L)
+            } else if (phase == "idle" && observedActive) {
+                scheduleHide(1500L)
+            }
+        }
+
+        val runner = object : Runnable {
             override fun run() {
-                if (dialog !== overlay || !overlay.isShowing) return
-                val owner = ownerActivityRef?.get()
-                if (owner == null || owner !== activity ||
-                    owner.isFinishing || owner.isDestroyed) {
+                if (activeToken != token || dialog !== overlay || !overlay.isShowing) return
+                val owner = ownerRef?.get()
+                if (owner == null || owner.isFinishing || owner.isDestroyed) {
                     hide()
                     return
                 }
-                val observedTotal = runCatching { TpModule.getBuildImportTotalBlocks() }
-                    .getOrDefault(0L)
-                val observedImported = runCatching { TpModule.getBuildImportImportedBlocks() }
-                    .getOrDefault(0L)
-                val observedState = runCatching { TpModule.getBuildImportState() }
-                    .getOrDefault(-1)
-                val presentation = stateTracker ?: return
-                val snapshot = presentation.update(observedState, observedTotal, observedImported)
-                val total = snapshot.total
-                val imported = snapshot.imported
-                val percent = if (total > 0) ((imported * 100L) / total).toInt() else 0
-                val importState = snapshot.state
-                val nowMs = SystemClock.elapsedRealtime()
-                if (observedState == 2) {
-                    if (importingStartedAtMs == 0L) importingStartedAtMs = nowMs
-                } else if (importingStartedAtMs != 0L) {
-                    accumulatedImportMs += (nowMs - importingStartedAtMs).coerceAtLeast(0L)
-                    importingStartedAtMs = 0L
-                }
-                val elapsedMs = accumulatedImportMs + if (importingStartedAtMs != 0L) {
-                        (nowMs - importingStartedAtMs).coerceAtLeast(0L)
-                    } else {
-                        0L
+                worker.execute {
+                    val snapshot = try {
+                        FeatureRegistry.query("building", "execution")
+                    } catch (_: NativeFailure) {
+                        null
                     }
-                if (accumulatedImportMs > 0L || importingStartedAtMs != 0L) {
-                    val elapsedSeconds = (elapsedMs / 1000L).coerceAtLeast(0L)
-                    elapsed.text = "耗时 ${formatElapsed(elapsedSeconds)}"
-                    elapsed.visibility = TextView.VISIBLE
-                } else {
-                    elapsed.visibility = TextView.GONE
-                }
-                if (importState == 5) {
-                    state.text = "导入完成"
-                    elapsed.visibility = TextView.GONE
-                    progress.visibility = ProgressBar.GONE
-                    count.text = "文件名：$lastSourceFileName"
-                    val averageSpeed = imported.toDouble() * 1000.0 / elapsedMs.coerceAtLeast(1L)
-                    detail.text = "总耗时：${formatElapsed(elapsedMs / 1000L)}\n" +
-                        "方块数：${formatCount(imported)}\n" +
-                        "平均速度：${formatSpeed(averageSpeed)} 方块/秒"
-                    handler.postDelayed({ if (dialog === overlay) hide() }, 5000)
-                    return
-                }
-
-                progress.visibility = ProgressBar.VISIBLE
-                progress.progress = percent
-                state.text = stateLabel(importState)
-                count.text = "已导入 ${formatCount(imported)} / ${formatCount(total)} 方块  ·  $percent%"
-                val nativeStatus = runCatching { TpModule.getBuildImportStatus() }
-                    .getOrDefault("")
-                detail.text = conciseImportOverlayStatus(importState, nativeStatus)
-                if (importState == 6 || importState == IMPORT_OVERLAY_ENDED_STATE) {
-                    handler.postDelayed({ if (dialog === overlay) hide() }, 3000)
-                } else {
-                    handler.postDelayed(this, 400)
+                    main.post {
+                        if (activeToken != token || dialog !== overlay || !overlay.isShowing) return@post
+                        if (snapshot != null) applySnapshot(snapshot)
+                        if (!terminalScheduled && dialog === overlay && overlay.isShowing) {
+                            main.postDelayed(this, 350L)
+                        }
+                    }
                 }
             }
         }
-        ticker = update
-        handler.post(update)
-    }
-
-    /** Called by the import monitor so a short-lived native terminal state cannot be missed. */
-    fun notifyTerminal(sessionId: Long, terminalState: Int) {
-        if (terminalState != 5 && terminalState != 6) return
-        handler.post {
-            pendingTerminalSessionId = sessionId
-            pendingTerminalState = terminalState
-            if (activeSessionId != sessionId) return@post
-            stateTracker?.latchTerminal(terminalState)
-            pendingTerminalSessionId = null
-            pendingTerminalState = null
-            ticker?.let {
-                handler.removeCallbacks(it)
-                handler.post(it)
-            }
-        }
-    }
-
-    /** Rebinds an already visible overlay after pause/resume or checkpoint restore. */
-    fun bindSession(sessionId: Long) {
-        handler.post {
-            if (dialog?.isShowing != true) return@post
-            if (activeSessionId != sessionId) {
-                activeSessionId = sessionId
-                stateTracker = BuildImportOverlayStateTracker()
-            }
-            if (pendingTerminalSessionId == sessionId) {
-                pendingTerminalState?.let { stateTracker?.latchTerminal(it) }
-                pendingTerminalSessionId = null
-                pendingTerminalState = null
-            }
-            ticker?.let {
-                handler.removeCallbacks(it)
-                handler.post(it)
-            }
-        }
+        pollTask = runner
+        main.post(runner)
     }
 
     fun hide() {
-        ticker?.let(handler::removeCallbacks)
-        ticker = null
-        activeSessionId = null
-        stateTracker = null
-        ownerActivityRef = null
+        ++activeToken
+        pollTask?.let(main::removeCallbacks)
+        pollTask = null
+        ownerRef = null
         dialog?.let { current ->
             dialog = null
             if (current.isShowing) current.dismiss()
         }
     }
 
-    private fun rounded(fill: String, radius: Int, stroke: String? = null) = GradientDrawable().apply {
-        setColor(Color.parseColor(fill))
-        cornerRadius = radius.toFloat()
-        if (stroke != null) setStroke(1, Color.parseColor(stroke))
+    private fun phaseLabel(phase: String): String = when (phase) {
+        "parsing" -> "正在解析建筑"
+        "capturing" -> "采集撤销快照中"
+        "running", "waiting" -> "正在导入"
+        "completed" -> "导入完成"
+        "failed" -> "导入失败"
+        "cancelled" -> "已取消"
+        "uncertain" -> "状态待确认"
+        else -> "等待导入"
     }
 
-    private fun formatCount(value: Long) = String.format(Locale.ROOT, "%,d", value)
-    private fun formatSpeed(value: Double) = String.format(Locale.ROOT, "%.1f", value)
+    private fun fallbackDetail(phase: String): String = when (phase) {
+        "parsing" -> "正在读取建筑"
+        "capturing" -> "正在采集撤销快照"
+        "running", "waiting" -> "正在执行方块指令（/fill）"
+        "completed" -> "任务已完成"
+        "failed" -> "导入失败，请查看导入界面"
+        "cancelled" -> "已取消导入"
+        else -> "准备就绪"
+    }
+
+    private fun formatCount(value: Long): String = String.format(Locale.ROOT, "%,d", value)
+    private fun formatSpeed(value: Double): String = String.format(Locale.ROOT, "%.1f", value)
     private fun formatElapsed(totalSeconds: Long): String {
         val hours = totalSeconds / 3600L
         val minutes = (totalSeconds % 3600L) / 60L
         val seconds = totalSeconds % 60L
         return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds)
-    }
-    private fun stateLabel(state: Int) = when (state) {
-        0 -> "等待导入"
-        1 -> "正在解析建筑"
-        2 -> "正在导入"
-        3 -> "导入已暂停"
-        4 -> "世界或维度已变化"
-        5 -> "导入完成"
-        6 -> "导入失败"
-        7 -> "正在校验区块"
-        IMPORT_OVERLAY_ENDED_STATE -> "导入已结束"
-        else -> "未知状态"
     }
 }

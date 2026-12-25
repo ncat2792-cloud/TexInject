@@ -1,0 +1,14 @@
+[package]
+name = "infinite_rust"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "infinite_rust"
+crate-type = ["staticlib"]
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+panic = "abort"

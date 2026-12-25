@@ -21,14 +21,7 @@
 #include "mount/ResourceSourceHook.h"
 #include "plt/PltHook.h"
 // 建筑工具
-#include "build_import/BuildProjectionRenderer.h"
-#include "build_import/MapAnvilUiCloseBridge.h"
-#include "build_import/MapChestUiCloseBridge.h"
-#include "tp/BuildPacketReceiveHook.h"
-#include "tp/LoopbackPacketSenderCapture.h"
-#include "tp/MinecraftUpdateHook.h"
 #include "tp/FunctionsAddress.h"
-#include "tp/TpModule.h"
 #include "trace/IoTrace.h"
 #include "tp/PythonUtils.h"
 #include "common/Signatures.h"
@@ -93,41 +86,6 @@ void ensureBase() {
     }
 }
 
-// 建筑工具的 hook。
-//
-// 地址为 0 表示当前游戏版本没有核验过的偏移，直接跳过 —— 建筑页显示
-// 不可用，其余功能不受影响。这与「带着 3.9.15 的偏移去 3.10.5 装 hook」
-// 是两种完全不同的结果：后者会跳进未映射内存直接闪退。
-void installBuildHooks(uintptr_t base) {
-    // 先按 build-id 选地址表。
-    //
-    // FunctionsAddress::detect() 原本只在 PythonUtils 的三个入口里懒调用，
-    // 而这里比任何 Python 调用都早，所以第一次进来时 Minecraft_update_Hook
-    // 还是 0 —— 之前 hook 一个都没装、坐标读不到，就是这个顺序问题。
-    // detect() 幂等，先叫一次让建筑侧地址就位。
-    FunctionsAddress::detect();
-    LOGI("build: %s, update_hook=0x%lx", FunctionsAddress::detectReason(),
-         (unsigned long)FunctionsAddress::Minecraft_update_Hook);
-
-    if (FunctionsAddress::Minecraft_update_Hook == 0) {
-        LOGI("build hooks skipped: no verified offsets for this game build");
-        return;
-    }
-    if (!InitLoopbackPacketSenderCapture(base)) {
-        LOGE("build: LoopbackPacketSender capture failed");
-    }
-    if (!BuildPacketReceiveHook::isReceiveHookReady() && !BuildPacketReceiveHook::init(base)) {
-        LOGE("build: receive hook failed");
-    }
-    if (!InitMinecraftUpdateHook(base)) {
-        LOGE("build: tick hook failed");
-    }
-    if (!build_import::InitBuildProjectionHook(base)) {
-        LOGE("build: projection render hook failed");
-    }
-    LOGI("build hooks installed");
-}
-
 void waitForMinecraft() {
     for (int attempt = 0; attempt < 100; ++attempt) {
         const uintptr_t base = getModuleBase("libminecraftpe.so");
@@ -175,7 +133,6 @@ void waitForMinecraft() {
                     std::fclose(f);
                 }
             }
-            installBuildHooks(base);
             LOGI("waitForMinecraft: base ready, hook 等面板手动连接");
             return;
         }
@@ -584,70 +541,22 @@ const JNINativeMethod native_methods[] = {
     {"gameHandInfo",      "()Ljava/lang/String;", reinterpret_cast<void*>(gameHandInfo)},
 };
 
-// ── 建筑工具：地图界面关闭请求 ───────────────────────────────────────
-//
-// 服务器结算铁砧/箱子结果后客户端要主动关窗口，否则会一直停在「处理中」。
-// 这几个只把请求取回来，真正的界面操作在 Kotlin 层。
-jlong takePendingMapAnvilUiCloseRequest(JNIEnv*, jclass) {
-    return static_cast<jlong>(build_import::TakePendingMapAnvilUiCloseRequest());
-}
-jboolean isMapAnvilUiCloseStillSafe(JNIEnv*, jclass, jlong ticket) {
-    return build_import::IsMapAnvilUiCloseStillSafe(static_cast<uint64_t>(ticket))
-        ? JNI_TRUE : JNI_FALSE;
-}
-void markMapAnvilUiCloseDispatched(JNIEnv*, jclass, jlong ticket) {
-    build_import::MarkMapAnvilUiCloseDispatched(static_cast<uint64_t>(ticket));
-}
-jlong takePendingMapChestUiCloseRequest(JNIEnv*, jclass) {
-    return static_cast<jlong>(build_import::TakePendingMapChestUiCloseRequest());
-}
-jboolean isMapChestUiCloseStillSafe(JNIEnv*, jclass, jlong ticket) {
-    return build_import::IsMapChestUiCloseStillSafe(static_cast<uint64_t>(ticket))
-        ? JNI_TRUE : JNI_FALSE;
-}
-void markMapChestUiCloseDispatched(JNIEnv*, jclass, jlong ticket) {
-    build_import::MarkMapChestUiCloseDispatched(static_cast<uint64_t>(ticket));
-}
 
-/** 建筑工具状态，供面板判断能否打开建筑页。 */
-jstring addressResolutionStatus(JNIEnv* env, jclass) {
-    if (!env) return nullptr;
-    // 面板用 startsWith("已就绪") 判断可用性。
-    std::string text = "已就绪：建筑工具";
-    if (Main::getBaseAddress() == 0) {
-        text = "游戏原生库尚未加载";
-    } else if (FunctionsAddress::Minecraft_update_Hook == 0) {
-        // 这是当前唯一会让建筑功能整体不可用的条件：版本没核验过。
-        std::string reason = FunctionsAddress::detectReason();
-        text = reason.empty() ? "当前游戏版本不支持建筑功能"
-                              : std::string("当前游戏版本不支持建筑功能：") + reason;
-    }
-    return env->NewStringUTF(text.c_str());
-}
-
-const JNINativeMethod build_native_methods[] = {
-    {"ensureBuildToolsHooks", "()V", reinterpret_cast<void*>(ensureNativeHooks)},
-    {"addressResolutionStatus", "()Ljava/lang/String;",
-     reinterpret_cast<void*>(addressResolutionStatus)},
-    {"takePendingMapAnvilUiCloseRequest", "()J",
-     reinterpret_cast<void*>(takePendingMapAnvilUiCloseRequest)},
-    {"isMapAnvilUiCloseStillSafe", "(J)Z",
-     reinterpret_cast<void*>(isMapAnvilUiCloseStillSafe)},
-    {"markMapAnvilUiCloseDispatched", "(J)V",
-     reinterpret_cast<void*>(markMapAnvilUiCloseDispatched)},
-    {"takePendingMapChestUiCloseRequest", "()J",
-     reinterpret_cast<void*>(takePendingMapChestUiCloseRequest)},
-    {"isMapChestUiCloseStillSafe", "(J)Z",
-     reinterpret_cast<void*>(isMapChestUiCloseStillSafe)},
-    {"markMapChestUiCloseDispatched", "(J)V",
-     reinterpret_cast<void*>(markMapChestUiCloseDispatched)},
-};
 
 }
+
+jint infiniteJniOnLoad(JavaVM* vm);
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
     if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+
+    // 无尽纹理（ito）那套 JNI 桥：注册 com/vdl/kong520/bridge/Native 的 4 个方法。
+    // 它失败不该拖死 TexInject 自己的 Python 桥，所以只记日志。
+    if (infiniteJniOnLoad(vm) != JNI_VERSION_1_6) {
+        LOGE("infiniteJniOnLoad 失败（建筑功能不可用）");
+    }
+
     jclass clazz = env->FindClass("com/kael/texinject/nativecore/NativeCore");
     if (!clazz) {
         if (env->ExceptionCheck()) env->ExceptionClear();
@@ -668,28 +577,6 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
         return JNI_ERR;
     }
     if (failed != 0) LOGE("%zu/%zu 个 native 方法没接上", failed, total);
-
-    // 建筑工具：注册到它自己的两个类上。
-    //
-    // 单独注册、失败只记日志不影响 TexInject 本体 —— 建筑功能不可用是
-    // 可接受的降级，整个模块全废不是。
-    {
-        jclass build_core = env->FindClass("com/vdl/kong520/NativeCore");
-        if (build_core) {
-            for (const JNINativeMethod& method : build_native_methods) {
-                if (env->RegisterNatives(build_core, &method, 1) == JNI_OK) continue;
-                if (env->ExceptionCheck()) env->ExceptionClear();
-                LOGE("建筑: RegisterNatives 失败 %s", method.name);
-            }
-            env->DeleteLocalRef(build_core);
-        } else {
-            if (env->ExceptionCheck()) env->ExceptionClear();
-            LOGE("建筑: com/vdl/kong520/NativeCore 未找到，建筑功能不可用");
-        }
-        if (!RegisterTpModuleNatives(env)) {
-            LOGE("TpModule natives 注册失败，建筑功能不可用");
-        }
-    }
 
     {
         FILE* f = fopen("/proc/self/cmdline", "r");
@@ -748,15 +635,3 @@ bool ResolveMinecraftExecutableOffset(uintptr_t base_address, uintptr_t offset,
     return true;
 }
 
-// 投影所需的 tick + 渲染 hook。面板在打开投影前会单独请求一次，
-// 所以这里不依赖 installBuildHooks 是否已经跑过。
-bool EnsureBuildProjectionHooksReady() {
-    const uintptr_t base_address = Main::getBaseAddress();
-    if (base_address == 0) return false;
-    if (FunctionsAddress::Minecraft_update_Hook == 0) {
-        // 当前游戏版本没有核验过的偏移，明确失败而不是硬装。
-        return false;
-    }
-    return InitMinecraftUpdateHook(base_address) &&
-           build_import::InitBuildProjectionHook(base_address);
-}
