@@ -36,7 +36,7 @@ set(Plugin.SymbolResolver OFF CACHE BOOL "" FORCE)
 add_subdirectory(Dobby)
 
 # xCrash：无尽纹理（ito）的崩溃收集（libxcrash.so / libxcrash_dumper.so）。
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/xcrash/cpp
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/xcrash/cpp
                  ${CMAKE_CURRENT_BINARY_DIR}/xcrash)
 
 # OpenSSL 静态库：.infcz 建筑格式的签名/加密，以及 net/Connection 的 TLS。
