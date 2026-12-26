@@ -83,9 +83,12 @@ fun BuildTab(activity: Activity) {
         { then ->
             worker.execute {
                 try {
+                    android.util.Log.i("TexInject", "build: NativeHost.initialize 开始")
                     com.vdl.kong520.bridge.NativeHost.initialize(activity.applicationContext)
+                    android.util.Log.i("TexInject", "build: NativeHost.initialize 完成")
                     activity.runOnUiThread { then() }
                 } catch (t: Throwable) {
+                    android.util.Log.e("TexInject", "build: NativeHost.initialize 失败", t)
                     activity.runOnUiThread {
                         message("建筑核心初始化失败: ${t.javaClass.simpleName}: ${t.message}")
                     }
