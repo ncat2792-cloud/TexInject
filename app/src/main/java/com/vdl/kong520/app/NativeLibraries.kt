@@ -19,27 +19,61 @@ internal object NativeLibraries {
      */
     fun resolveModuleApk(): String {
         moduleApk?.let { return it }
-        val loader = NativeLibraries::class.java.classLoader ?: return ""
+        // 优先用 NativeCore 加载 so 时记下来的那个绝对路径（最可靠：就是模块 classloader 给的）。
+        val candidates = ArrayList<String?>()
         try {
-            val findLib = loader.javaClass.getDeclaredMethod("findLibrary", String::class.java)
-            findLib.isAccessible = true
-            val libPath = findLib.invoke(loader, "texinject") as? String
-            if (!libPath.isNullOrEmpty()) {
-                // .../lib/arm64/libtexinject.so → .../base.apk
-                var dir = File(libPath).parentFile
-                while (dir != null && dir.name != "lib") dir = dir.parentFile
-                dir?.parentFile?.let { root ->
-                    for (name in listOf("base.apk", "split_config.arm64_v8a.apk")) {
-                        val apk = File(root, name)
-                        if (apk.isFile) { moduleApk = apk.absolutePath; return apk.absolutePath }
-                    }
-                    root.listFiles()?.firstOrNull { it.name.endsWith(".apk") }?.let {
-                        moduleApk = it.absolutePath
-                        return it.absolutePath
-                    }
+            candidates.add(com.kael.texinject.nativecore.NativeLibLoader.getLoadedLibPath())
+        } catch (_: Throwable) {
+        }
+        // 兜底：从 /proc/self/maps 找已经映射进来的 libtexinject.so 路径。
+        try {
+            java.io.File("/proc/self/maps").forEachLine { line ->
+                if (line.contains("libtexinject.so")) {
+                    val idx = line.indexOf('/')
+                    if (idx >= 0) candidates.add(line.substring(idx).trim())
                 }
             }
         } catch (_: Throwable) {
+        }
+        try {
+            val loader = NativeLibraries::class.java.classLoader
+            if (loader != null) {
+                val findLib = loader.javaClass.getDeclaredMethod("findLibrary", String::class.java)
+                findLib.isAccessible = true
+                candidates.add(findLib.invoke(loader, "texinject") as? String)
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val loader = com.kael.texinject.TexInjectHookInit::class.java.classLoader
+            if (loader != null) {
+                val findLib = loader.javaClass.getDeclaredMethod("findLibrary", String::class.java)
+                findLib.isAccessible = true
+                candidates.add(findLib.invoke(loader, "texinject") as? String)
+            }
+        } catch (_: Throwable) {
+        }
+        for (libPath in candidates) {
+            if (libPath.isNullOrEmpty()) continue
+            // 形式一：.../base.apk!/lib/arm64/libtexinject.so
+            val bang = libPath.indexOf(".apk!")
+            if (bang > 0) {
+                val apk = File(libPath.substring(0, bang + 4))
+                if (apk.isFile) { moduleApk = apk.absolutePath; return apk.absolutePath }
+            }
+            // 形式二：.../lib/arm64/libtexinject.so → .../base.apk
+            var dir = File(libPath).parentFile
+            while (dir != null && dir.name != "lib") dir = dir.parentFile
+            dir?.parentFile?.let { root ->
+                for (name in listOf("base.apk", "split_config.arm64_v8a.apk")) {
+                    val apk = File(root, name)
+                    if (apk.isFile) { moduleApk = apk.absolutePath; return apk.absolutePath }
+                }
+                root.listFiles()?.firstOrNull { it.name.endsWith(".apk") }?.let {
+                    moduleApk = it.absolutePath
+                    return it.absolutePath
+                }
+            }
         }
         return ""
     }

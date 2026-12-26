@@ -8,8 +8,14 @@ public final class NativeLibLoader {
     public static final String LIB_NAME = "texinject";
     public static final String FIND_LIB_METHOD = "findLibrary";
     private static volatile Throwable lastLoadError;
+    /** 模块 classloader 的 findLibrary() 返回的 so 绝对路径（用来反推模块 APK 位置）。 */
+    private static volatile String loadedLibPath;
 
     private NativeLibLoader() {}
+
+    public static String getLoadedLibPath() {
+        return loadedLibPath;
+    }
 
     public static boolean load(Class<?> moduleClass) {
 
@@ -30,6 +36,7 @@ public final class NativeLibLoader {
                 Log.e(TAG, "Native library not found: " + LIB_NAME);
                 return false;
             }
+            loadedLibPath = libPath;
             if (NativeCore.loadNativePath(libPath)) {
                 Log.d(TAG, "Native library loaded: " + libPath);
                 try {

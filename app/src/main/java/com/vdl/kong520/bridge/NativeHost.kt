@@ -19,7 +19,10 @@ internal object NativeHost {
     fun load(context: Context) {
         if (loaded) return
         // 先确定模块 APK 路径，ModuleAssets 要从里面读 assets/kong.json。
-        if (NativeLibraries.moduleApk == null) NativeLibraries.resolveModuleApk()
+        if (NativeLibraries.moduleApk == null) {
+            val resolved = NativeLibraries.resolveModuleApk()
+            android.util.Log.i("TexInject", "build: moduleApk = $resolved")
+        }
         config = ModuleConfig.read(context)
         NativeLibraries.load(context, config.libraryName)
         loaded = true

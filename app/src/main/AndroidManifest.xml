@@ -4,6 +4,11 @@
     <!-- 网易云音乐播放器需要联网（运行在游戏进程，宿主已有 INTERNET，此处保险） -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- 游戏进程里要查模块自己的包（读 assets/kong.json 等），Android 11+ 需要显式声明 -->
+    <queries>
+        <package android:name="com.kael.texinject" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@android:drawable/sym_def_app_icon"

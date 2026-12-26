@@ -12,7 +12,19 @@ import java.util.zip.ZipFile
 internal object ModuleAssets {
     fun <T> read(context: Context, path: String, consume: (InputStream) -> T): T {
         val name = path.removePrefix("assets/")
-        val apk = NativeLibraries.moduleApk
+        var apk = NativeLibraries.moduleApk
+        if (apk == null) {
+            val resolved = NativeLibraries.resolveModuleApk()
+            if (resolved.isNotEmpty()) apk = resolved
+        }
+        if (apk == null) {
+            // 兜底：从模块自己的 ApplicationInfo 拿 sourceDir（模块是普通 APK，也能 createPackageContext）。
+            try {
+                val info = context.packageManager.getApplicationInfo("com.kael.texinject", 0)
+                if (!info.sourceDir.isNullOrEmpty()) apk = info.sourceDir
+            } catch (_: Throwable) {
+            }
+        }
         return if (apk == null) context.assets.open(name).use(consume)
         else ZipFile(apk).use { archive ->
             val entry = archive.getEntry("assets/$name") ?: error("模块 APK 缺少 $path")
