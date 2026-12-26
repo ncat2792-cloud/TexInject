@@ -79,6 +79,8 @@ fun BuildTab(activity: Activity) {
     }
     // 无尽纹理的原生核心（建筑 / 投影 / 打印 / 导出全部走 com.vdl.kong520.bridge.Native）。
     // 懒初始化：第一次点任意入口时在 worker 线程初始化，成功后再打开面板。
+    // 注意：ito 原本还要走 startup.authorize → Class.forName(游戏 Activity) → startup.prepare
+    // 才会装签名 hook（buildingRpc / worlds / playerEnvironment 等）；只 initialize 不够。
     val ensureCore: (() -> Unit) -> Unit = remember {
         { then ->
             worker.execute {
@@ -86,6 +88,18 @@ fun BuildTab(activity: Activity) {
                     android.util.Log.i("TexInject", "build: NativeHost.initialize 开始")
                     com.vdl.kong520.bridge.NativeHost.initialize(activity.applicationContext)
                     android.util.Log.i("TexInject", "build: NativeHost.initialize 完成")
+                    try {
+                        com.vdl.kong520.bridge.nativeData(
+                            com.vdl.kong520.bridge.Native.action("startup", "authorize", "{}")
+                        )
+                        Class.forName("com.mojang.minecraftpe.MainActivity", true, activity.javaClass.classLoader)
+                        com.vdl.kong520.bridge.nativeData(
+                            com.vdl.kong520.bridge.Native.action("startup", "prepare", "{}")
+                        )
+                        android.util.Log.i("TexInject", "build: startup prepare 完成")
+                    } catch (t: Throwable) {
+                        android.util.Log.e("TexInject", "build: startup prepare 失败", t)
+                    }
                     activity.runOnUiThread { then() }
                 } catch (t: Throwable) {
                     android.util.Log.e("TexInject", "build: NativeHost.initialize 失败", t)

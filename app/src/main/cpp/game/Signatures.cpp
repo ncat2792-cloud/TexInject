@@ -5,6 +5,7 @@
 #include <elf.h>
 #include <set>
 #include <tuple>
+#include <android/log.h>
 
 namespace infinite::game {
 namespace {
@@ -237,6 +238,17 @@ void Signatures::prepare() {
         } catch (const Error&) {
             unavailable.emplace(entry.name, std::current_exception());
         }
+    }
+    {
+        // 诊断：3.10.35 上有多少签名没中、分别是哪些。
+        __android_log_print(ANDROID_LOG_INFO, "TexInjectSig",
+            "prepare: resolved=%zu unavailable=%zu", resolved.size(), unavailable.size());
+        std::string names;
+        for (const auto& entry : unavailable) {
+            if (!names.empty()) names += ",";
+            names += entry.first;
+        }
+        __android_log_print(ANDROID_LOG_INFO, "TexInjectSig", "unavailable: %s", names.c_str());
     }
 }
 
