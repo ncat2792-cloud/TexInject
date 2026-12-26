@@ -39,6 +39,11 @@ jobs:
         with:
           packages: 'platforms;android-36 build-tools;36.0.0 ndk;27.0.12077973 cmake;3.22.1'
 
+      # Rust 交叉目标：建筑格式解析（infinite_rust）要编 aarch64-linux-android。
+      - name: Add Rust Android target
+        run: |
+          rustup target add aarch64-linux-android
+
       # 还原签名密钥 + 构建 + 重命名
       - name: Build
         env:
