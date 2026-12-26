@@ -18,6 +18,8 @@ internal object NativeHost {
     @Synchronized
     fun load(context: Context) {
         if (loaded) return
+        // 先确定模块 APK 路径，ModuleAssets 要从里面读 assets/kong.json。
+        if (NativeLibraries.moduleApk == null) NativeLibraries.resolveModuleApk()
         config = ModuleConfig.read(context)
         NativeLibraries.load(context, config.libraryName)
         loaded = true

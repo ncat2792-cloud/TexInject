@@ -9,6 +9,41 @@ import java.util.zip.ZipFile
 internal object NativeLibraries {
     @Volatile var moduleApk: String? = null
 
+    /**
+     * 找「模块 APK」的路径。
+     *
+     * 无尽纹理那套用 ModuleAssets 直接读模块 APK 里的 assets（kong.json、data 目录下的 json），
+     * 它依赖 moduleApk 非空；ito 原本在 IXposedHookZygoteInit 里拿 parameters.modulePath。
+     * TexInject 走 LibXposed，没有 zygote 阶段，所以这里从模块 classloader 的
+     * findLibrary() 结果反推（返回 .../lib/arm64/libtexinject.so → .../base.apk）。
+     */
+    fun resolveModuleApk(): String {
+        moduleApk?.let { return it }
+        val loader = NativeLibraries::class.java.classLoader ?: return ""
+        try {
+            val findLib = loader.javaClass.getDeclaredMethod("findLibrary", String::class.java)
+            findLib.isAccessible = true
+            val libPath = findLib.invoke(loader, "texinject") as? String
+            if (!libPath.isNullOrEmpty()) {
+                // .../lib/arm64/libtexinject.so → .../base.apk
+                var dir = File(libPath).parentFile
+                while (dir != null && dir.name != "lib") dir = dir.parentFile
+                dir?.parentFile?.let { root ->
+                    for (name in listOf("base.apk", "split_config.arm64_v8a.apk")) {
+                        val apk = File(root, name)
+                        if (apk.isFile) { moduleApk = apk.absolutePath; return apk.absolutePath }
+                    }
+                    root.listFiles()?.firstOrNull { it.name.endsWith(".apk") }?.let {
+                        moduleApk = it.absolutePath
+                        return it.absolutePath
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return ""
+    }
+
     @Synchronized
     fun prepare(context: Context, vararg names: String): File {
         val source = moduleApk ?: return File(context.applicationInfo.nativeLibraryDir)
