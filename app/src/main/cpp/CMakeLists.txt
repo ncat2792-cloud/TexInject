@@ -136,7 +136,7 @@ target_include_directories(texinject PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/edition/cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/Dobby/include
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cjson
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/openssl/include
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party_brotli/c/include
         ${CMAKE_CURRENT_SOURCE_DIR}/../rust/infinite_rust/include)
