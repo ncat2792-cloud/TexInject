@@ -143,12 +143,11 @@ void waitForMinecraft() {
 
 // 面板打开建筑页时会调这里。
 //
-// 启动期 so 可能还没映射完，installBuildHooks 会跳过；这里补一次，
-// 而且钩子本身是幂等的（已装过会直接返回）。
+// 负责游戏基址的初始化；建筑功能（导入/投影/打印/导出）全部走
+// 无尽纹理那套的原生核心（com.vdl.kong520.bridge.Native 的 init/query/action），
+// 由 NativeHost.initialize() 触发，不在这里装 hook。
 void ensureNativeHooks(JNIEnv*, jclass) {
     ensureBase();
-    const uintptr_t base = Main::getBaseAddress();
-    if (base != 0) installBuildHooks(base);
 }
 
 jboolean runPythonFile(JNIEnv* env, jclass, jstring jpath) {
